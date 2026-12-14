@@ -1,0 +1,62 @@
+<!doctype html>
+<html lang="id">
+  <head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+    <meta name="theme-color" content="#13150f">
+    <meta name="description" content="Tur 3D Vila 1 dan 3. Lihat seluruh tapak, terbang ke kolam, dan jelajahi jalur taman.">
+    <link rel="icon" type="image/png" href="./icon.png">
+    <title>Vila 1 &amp; 3 — Tur 3D</title>
+  </head>
+  <body>
+    <main id="showcase" data-mode="overview">
+      <div class="view" id="view">
+        <picture>
+          <source id="poster-portrait" media="(max-aspect-ratio: 1/1)" srcset="./views/tapak-portrait.webp">
+          <img id="poster" class="poster" src="./views/tapak.webp" alt="">
+        </picture>
+        <canvas id="scene" aria-label="Model tiga dimensi Vila 1 dan 3"></canvas>
+        <div class="shade" aria-hidden="true"></div>
+        <div id="hotspots" class="hotspots" aria-label="Titik pandang"></div>
+      </div>
+      <header class="masthead">
+        <a href="#tapak" class="wordmark" id="wordmark" aria-label="Vila 1 dan 3, lihat tapak"></a>
+        <div class="toolbar">
+          <button id="reset" class="toolbar-button" type="button"></button>
+          <button id="display" class="toolbar-button" type="button" aria-label="Layar penuh" title="Layar penuh"></button>
+        </div>
+      </header>
+      <section class="intro" aria-labelledby="title">
+        <h1 id="title">Vila 1 <em>&amp;</em> 3</h1>
+        <p id="caption">Dua vila di antara teras hijau dan kolam bertingkat.</p>
+      </section>
+      <aside id="locations" class="locations" aria-label="Lokasi tur">
+        <button class="locations-toggle" id="locations-toggle" type="button" aria-expanded="false" aria-controls="location-list"></button>
+        <div class="location-list" id="location-list" hidden></div>
+      </aside>
+      <footer class="viewer-footer">
+        <div class="mode-info">
+          <span class="mode-dot" aria-hidden="true"></span>
+          <span id="mode" aria-live="polite">Tampilan udara</span>
+        </div>
+        <p class="hint" id="hint">Pilih titik untuk melihat lebih dekat</p>
+        <div class="action-panel">
+          <button id="action" class="action" type="button">Mulai dari kolam</button>
+        </div>
+      </footer>
+      <div id="touch" class="touch" hidden>
+        <div class="joystick" id="joystick" aria-label="Geser untuk berjalan">
+          <span id="stick" aria-hidden="true"></span>
+        </div>
+      </div>
+      <div class="walk-reticle" aria-hidden="true"></div>
+      <div id="load" class="load" role="status">
+        <span id="load-label">Menyiapkan model 3D</span>
+        <progress id="load-progress" aria-label="Progres pemuatan model"></progress>
+        <button id="retry" class="toolbar-button" type="button" hidden>Coba lagi</button>
+      </div>
+      <noscript><p class="no-js">Aktifkan JavaScript untuk menjelajahi model 3D.</p></noscript>
+    </main>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>
