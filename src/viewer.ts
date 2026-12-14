@@ -144,17 +144,18 @@ export class Viewer {
     this.composer.addPass(new PresentFrame());
     this.resize();
     this.setPose(places[0]);
-    window.addEventListener('resize', this.resize);
+    window.addEventListener('resize', this.handleResize);
     canvas.addEventListener('webglcontextlost', this.contextLost);
     document.addEventListener('visibilitychange', this.visibility);
   }
 
   async load(progress: (fraction?: number) => void) {
-    const [{ scene }, { scene: repairs }, surfaces, landscape] = await Promise.all([
+    const [{ scene }, { scene: repairs }, { scene: vegetation }, surfaces, landscape] = await Promise.all([
       this.loader.loadAsync(media('models/villa.glb'), (event) => {
         progress(event.lengthComputable ? event.loaded / event.total : undefined);
       }),
       this.loader.loadAsync(media('models/site-repairs.glb')),
+      this.loader.loadAsync(media('models/vegetation.glb')),
       loadSurfaces(this.compact ? 3 : 8),
       makeSurroundings(this.compact),
       this.lighting.ready,
@@ -165,7 +166,7 @@ export class Viewer {
     ]);
     this.surfaces = surfaces;
     this.scene.add(landscape);
-    scene.add(repairs);
+    scene.add(repairs, vegetation);
     scene.updateMatrixWorld(true);
     this.bounds.setFromObject(scene);
     this.ponds = createPonds(scene, this.scene, this.renderer, this.compact);
@@ -183,7 +184,7 @@ export class Viewer {
   dispose() {
     cancelAnimationFrame(this.frame);
     document.removeEventListener('visibilitychange', this.visibility);
-    window.removeEventListener('resize', this.resize);
+    window.removeEventListener('resize', this.handleResize);
     this.canvas.removeEventListener('webglcontextlost', this.contextLost);
     this.composer.dispose();
     this.occlusion.dispose();
@@ -408,8 +409,10 @@ export class Viewer {
                 float along = dot(wetPoint.xz, vec2(15., 21.));
                 float downFlow = wetPoint.y * 21. + waterTime * 9.2;
                 float ribbons = .5 + .5 * sin(along + .6 * sin(downFlow * .12 + along * .38));
-                float spray = pow(.5 + .5 * sin(downFlow + along * .11), 11.) * ribbons;
-                float bubble = pow(max(0., sin(wetPoint.y * 35. + waterTime * 14. + along)), 6.);
+                float sprayBase = max(0., .5 + .5 * sin(downFlow + along * .11));
+                float spray = (sprayBase > 1e-4 ? pow(sprayBase, 11.) : 0.) * ribbons;
+                float bubbleBase = max(0., sin(wetPoint.y * 35. + waterTime * 14. + along));
+                float bubble = bubbleBase > 1e-4 ? pow(bubbleBase, 6.) : 0.;
                 vec3 flowColor = diffuseColor.rgb * (.68 + .26 * ribbons)
                   + vec3(.37, .68, .70) * (spray * .28 + bubble * .09);
                 diffuseColor.rgb = mix(diffuseColor.rgb, flowColor, vertical * .88);
@@ -421,7 +424,8 @@ export class Viewer {
           material.customProgramCacheKey = () => 'villa-cascade-flow';
         } else if (isFoliage(name)) {
           const flower = /bunga|flower/.test(name);
-          material.alphaTest = .5;
+          const cutout = /^(?:am113037pinus$|cam00439)/.test(name);
+          material.alphaTest = cutout ? .34 : 0;
           material.opacity = 1;
           material.transparent = false;
           material.depthWrite = true;
@@ -441,7 +445,8 @@ export class Viewer {
             `).replace('#include <emissivemap_fragment>', /* glsl */`
               #include <emissivemap_fragment>
               vec3 leafLight = normalize(mat3(viewMatrix) * leafSun);
-              float transmitted = pow(max(0., -dot(normal, leafLight)), 1.35);
+              float ndl = max(0., -dot(normal, leafLight));
+              float transmitted = ndl > 1e-4 ? pow(ndl, 1.35) : 0.;
               totalEmissiveRadiance += diffuseColor.rgb * vec3(1.20, 1.11, .65) * greenMask * (.052 + transmitted * .27);
             `);
             shader.vertexShader = 'uniform float windTime;\n' + shader.vertexShader.replace('#include <begin_vertex>', /* glsl */`
@@ -470,6 +475,7 @@ export class Viewer {
             `);
           };
           material.customProgramCacheKey = () => 'villa-cutout-leaf-transmission';
+          material.needsUpdate = true;
         }
         const maps = finish && this.surfaces?.get(finish);
         if (finish && maps) applySurface(material, finish, maps, this.compact);
@@ -514,6 +520,14 @@ export class Viewer {
     this.tilt.uniforms.size.value.set(width, height);
     if (this.flight || this.walking) this.camera.updateProjectionMatrix();
     else this.setPose(this.current);
+  };
+
+  private handleResize = () => {
+    this.resize();
+    if (this.hasModel && !document.hidden) {
+      this.ponds?.update(this.windTime.value, this.camera, this.bufferSize.x, this.bufferSize.y, !this.compact, performance.now());
+      this.composer.render(0);
+    }
   };
 
   private contextLost = (event: Event) => {
@@ -573,14 +587,20 @@ export class Viewer {
   private captureReflections() {
     this.probePending = false;
     if (!this.reflectiveMaterials.size) return;
-    const target = new WebGLCubeRenderTarget(128, { type: HalfFloatType });
-    const probe = new CubeCamera(.5, 300, target);
-    probe.position.set(16.5, 4.1, -30.5);
-    probe.update(this.renderer, this.scene);
-    this.localProbe = target;
-    for (const material of this.reflectiveMaterials) {
-      material.envMap = target.texture;
-      material.needsUpdate = true;
+    const autoClear = this.renderer.autoClear;
+    this.renderer.autoClear = true;
+    try {
+      const target = new WebGLCubeRenderTarget(128, { type: HalfFloatType });
+      const probe = new CubeCamera(.5, 300, target);
+      probe.position.set(16.5, 4.1, -30.5);
+      probe.update(this.renderer, this.scene);
+      this.localProbe = target;
+      for (const material of this.reflectiveMaterials) {
+        material.envMap = target.texture;
+        material.needsUpdate = true;
+      }
+    } finally {
+      this.renderer.autoClear = autoClear;
     }
   }
 
@@ -621,9 +641,9 @@ export class Viewer {
     }
     this.renderer.info.reset();
     this.renderer.getDrawingBufferSize(this.bufferSize);
+    if (this.probePending && !this.compact && !this.flight && this.current === places[0]) this.captureReflections();
     this.ponds?.update(this.windTime.value, this.camera, this.bufferSize.x, this.bufferSize.y, !this.compact, now);
     this.composer.render(delta);
-    if (this.probePending && !this.compact && !this.flight && this.current === places[0]) this.captureReflections();
     this.onFrame();
     if (!document.hidden) this.frame = requestAnimationFrame(this.render);
   };

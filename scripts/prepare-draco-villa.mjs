@@ -61,19 +61,31 @@ for (const document of donors) {
     const name = material.getName();
     const token = key(name.split(' | ')[0]);
     const texture = material.getBaseColorTexture();
-    if (texture && (!original.has(token) || !name.includes(' | '))) original.set(token, { document, texture });
+    if (texture && (!original.has(token) || !name.includes(' | '))) {
+      original.set(token, {
+        document,
+        texture,
+        alphaMode: material.getAlphaMode(),
+        alphaCutoff: material.getAlphaCutoff(),
+        doubleSided: material.getDoubleSided(),
+      });
+    }
   }
 }
 const copies = new Map();
 let restored = 0;
 for (const material of site.getRoot().listMaterials()) {
-  const match = original.get(key(material.getName()));
+  const matKey = key(material.getName()).replace(/^(cam004891)\d+$/, '$1');
+  const match = original.get(matKey);
   if (!match) continue;
-  const { document, texture } = match;
+  const { document, texture, alphaMode, alphaCutoff, doubleSided } = match;
   if (!copies.has(texture)) copies.set(texture, copyToDocument(site, document, [texture]).get(texture));
   const image = copies.get(texture);
   if (image.getMimeType() === 'image/webp') site.createExtension(EXTTextureWebP).setRequired(true);
   material.setBaseColorTexture(image);
+  if (alphaMode === 'MASK') {
+    material.setAlphaMode('MASK').setAlphaCutoff(alphaCutoff).setDoubleSided(doubleSided);
+  }
   restored++;
 }
 
@@ -168,7 +180,7 @@ for (const primitive of initial) {
     continue;
   }
   let indices = keep.subarray(0, cursor);
-  const dense = nature(name);
+  const dense = nature(name) && !/^(?:am113037pinus(?:bark)?|cam00439)/.test(name);
   if (dense && cursor > 5700) {
     const ratio = cursor > 600000 ? .105 : cursor > 130000 ? .17 : .29;
     const [simplified] = MeshoptSimplifier.simplifySloppy(indices, vertices, 3, null, Math.floor(cursor * ratio / 3) * 3, .016);

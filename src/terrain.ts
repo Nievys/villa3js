@@ -133,7 +133,9 @@ export function makeTerrainBlend(site: Object3D, grass?: Texture, stone?: Textur
         `);
       shader.fragmentShader = 'varying float vTurf; varying vec3 terrainPosition; uniform sampler2D skirtGrass, skirtStone; uniform vec3 turfTint, screeTint;\n'
         + shader.fragmentShader.replace('#include <map_fragment>', `
-          vec3 dirt = abs(normalize(cross(dFdx(terrainPosition), dFdy(terrainPosition))));
+          vec3 rawDirt = cross(dFdx(terrainPosition), dFdy(terrainPosition));
+          float dirtLen = length(rawDirt);
+          vec3 dirt = dirtLen > 1e-6 ? abs(rawDirt / dirtLen) : vec3(0., 1., 0.);
           vec3 w = pow(dirt, vec3(5.));
           w /= max(dot(w, vec3(1.)), .001);
           vec3 rock = texture2D(skirtStone, terrainPosition.zy / 4.3).rgb * w.x

@@ -28,16 +28,23 @@ const screenVertex = /* glsl */`
   }
 `;
 
+const safeColorGlsl = /* glsl */`
+  vec3 safeColor(vec3 c) {
+    bvec3 bad = bvec3(isnan(c.r) || isinf(c.r), isnan(c.g) || isinf(c.g), isnan(c.b) || isinf(c.b));
+    return mix(clamp(c, vec3(0.), vec3(24.)), vec3(0.), bad);
+  }
+`;
+
 export class SiteBloom extends Pass {
   private readonly layer = new WebGLRenderTarget(1, 1, { type: HalfFloatType, depthBuffer: false });
   private readonly bloom = new UnrealBloomPass(new Vector2(512, 512), .20, .40, .85);
   private readonly copy = new ShaderMaterial({
     uniforms: { source: { value: null } },
     vertexShader: screenVertex,
-    fragmentShader: /* glsl */`
+    fragmentShader: safeColorGlsl + /* glsl */`
       varying vec2 vUv;
       uniform sampler2D source;
-      void main() { gl_FragColor = texture2D(source, vUv); }
+      void main() { gl_FragColor = vec4(safeColor(texture2D(source, vUv).rgb), 1.); }
     `,
     depthTest: false, depthWrite: false, toneMapped: false,
   });
@@ -79,6 +86,36 @@ export class SiteOcclusion extends GTAOPass {
     this.setSceneClipBox(new Box3(new Vector3(-12, -9.5, -63), new Vector3(42, 17, 12)));
     this.updateGtaoMaterial({ radius: .96, distanceExponent: 1.44, thickness: .235, distanceFallOff: .74, samples: 24 });
     this.updatePdMaterial({ radius: 4, rings: 2, samples: 12, depthPhi: 2.8, normalPhi: 3.5 });
+    this.gtaoMaterial.fragmentShader = this.gtaoMaterial.fragmentShader
+      .replace(
+        'return normalize(cross(dpdx, dpdy));',
+        'vec3 rawN = cross(dpdx, dpdy); float rawLen = length(rawN); return rawLen > 1e-6 ? rawN / rawLen : vec3(0., 0., 1.);',
+      )
+      .replaceAll(
+        'if (abs(viewDelta.z) < thickness) {',
+        'if (abs(viewDelta.z) < thickness && dot(viewDelta, viewDelta) > 1e-8) {',
+      )
+      .replace(
+        'vec2 sinHorizons = sqrt(1. - cosHorizons * cosHorizons);',
+        'cosHorizons = clamp(cosHorizons, vec2(-0.9999), vec2(0.9999)); vec2 sinHorizons = sqrt(max(vec2(0.), 1. - cosHorizons * cosHorizons));',
+      )
+      .replace(
+        'ao = pow(ao, scale);',
+        'ao = (isnan(ao) || isinf(ao)) ? 1. : pow(max(1e-4, clamp(ao, 0., 1.)), scale);',
+      );
+    this.gtaoMaterial.needsUpdate = true;
+    this.blendMaterial.fragmentShader = /* glsl */`
+      uniform float intensity;
+      uniform sampler2D tDiffuse;
+      varying vec2 vUv;
+      void main() {
+        vec3 t = texture2D( tDiffuse, vUv ).rgb;
+        bvec3 bad = bvec3(isnan(t.r) || isinf(t.r), isnan(t.g) || isinf(t.g), isnan(t.b) || isinf(t.b));
+        vec3 ao = mix(clamp(t, vec3(0.), vec3(1.)), vec3(1.), bad);
+        gl_FragColor = vec4(mix(vec3(1.), ao, intensity), 1.);
+      }
+    `;
+    this.blendMaterial.needsUpdate = true;
   }
 
   override setSize(width: number, height: number) {
@@ -105,11 +142,11 @@ export function colorGrade() {
         gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.);
       }
     `,
-    fragmentShader: /* glsl */`
+    fragmentShader: safeColorGlsl + /* glsl */`
       uniform sampler2D tDiffuse;
       varying vec2 vUv;
       void main() {
-        vec3 color = texture2D(tDiffuse, vUv).rgb;
+        vec3 color = safeColor(texture2D(tDiffuse, vUv).rgb);
         float luma = dot(color, vec3(.2126, .7152, .0722));
         float shadow = 1. - smoothstep(.05, .47, luma);
         float highlight = smoothstep(.43, 1.8, luma);

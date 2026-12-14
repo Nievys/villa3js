@@ -44,15 +44,18 @@ const pondShader = {
       vec2 slope = (cos(waveA) * along * .009 + cos(waveB) * across * .007
         + cos(waveC) * ripple * .0027) * disturbance;
       vec3 normal = normalize(vec3(-slope.x, 1., -slope.y));
-      vec3 view = normalize(cameraPosition - worldPoint);
+      vec3 viewRaw = cameraPosition - worldPoint;
+      vec3 view = length(viewRaw) > 1e-5 ? normalize(viewRaw) : vec3(0., 1., 0.);
       float ndotv = clamp(dot(view, normal), 0., 1.);
-      float fresnel = .03 + .97 * pow(1.0 - ndotv, 4.2);
-      vec3 halfVector = normalize(view + sun);
+      float fresnel = .03 + .97 * pow(max(1e-4, 1.0 - ndotv), 4.2);
+      vec3 halfRaw = view + sun;
+      vec3 halfVector = length(halfRaw) > 1e-5 ? normalize(halfRaw) : normal;
       float gloss = clamp(dot(normal, halfVector), 0., 1.);
-      float highlight = pow(gloss, 390.) * 1.16 + pow(gloss, 78.) * .18;
+      float highlight = gloss > 1e-4 ? pow(gloss, 390.) * 1.16 + pow(gloss, 78.) * .18 : 0.;
       float lattice = .5 + .5 * sin(dot(p, vec2(10.9, 6.9)) + sin(waveA) * 2.1 + sin(waveB) * 1.6);
       float web = .5 + .5 * cos(dot(p, vec2(-9.7, 8.13)) + sin(waveB) * 1.58 - time * 1.3);
-      float caustic = pow(max(lattice, web), 18.) * (.55 + .45 * sin(waveC) * sin(waveA + waveB));
+      float causticBase = max(0., max(lattice, web));
+      float caustic = (causticBase > 1e-4 ? pow(causticBase, 18.) : 0.) * (.55 + .45 * sin(waveC) * sin(waveA + waveB));
       vec3 base = color;
       if (hasCapture > .5) {
         vec2 uv = gl_FragCoord.xy / drawSize;
@@ -67,7 +70,9 @@ const pondShader = {
         }
         if (gap >= -.025 && gap <= 9. && rawDepth < .99999) {
           vec3 transmission = exp(-vec3(.56, .154, .12) * clamp(gap, .10, 6.));
-          vec3 bed = texture2D(opaqueColor, warped).rgb;
+          vec3 rawBed = texture2D(opaqueColor, warped).rgb;
+          bvec3 badBed = bvec3(isnan(rawBed.r) || isinf(rawBed.r), isnan(rawBed.g) || isinf(rawBed.g), isnan(rawBed.b) || isinf(rawBed.b));
+          vec3 bed = mix(clamp(rawBed, vec3(0.), vec3(24.)), color, badBed);
           base = mix(color, bed, transmission) + bed * caustic * .29 * smoothstep(.04, .3, gap);
         }
       }
@@ -76,7 +81,10 @@ const pondShader = {
       if (mirror > .01 && projected.w > 0.) {
         vec2 uv = projected.xy / projected.w + slope * .095;
         vec2 edge = smoothstep(vec2(0.), vec2(.028), uv) * (1. - smoothstep(vec2(.972), vec2(1.), uv));
-        reflected = mix(sky, texture2D(tDiffuse, clamp(uv, .001, .999)).rgb, mirror * edge.x * edge.y);
+        vec3 rawReflect = texture2D(tDiffuse, clamp(uv, .001, .999)).rgb;
+        bvec3 badReflect = bvec3(isnan(rawReflect.r) || isinf(rawReflect.r), isnan(rawReflect.g) || isinf(rawReflect.g), isnan(rawReflect.b) || isinf(rawReflect.b));
+        vec3 reflectSample = mix(clamp(rawReflect, vec3(0.), vec3(24.)), sky, badReflect);
+        reflected = mix(sky, reflectSample, mirror * edge.x * edge.y);
       }
       vec3 water = mix(base, reflected, clamp(fresnel + .04, 0., .96))
         + vec3(1.12, .99, .73) * highlight;

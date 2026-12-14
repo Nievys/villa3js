@@ -21,7 +21,7 @@ type SurfaceName = keyof typeof surfaceSpecs;
 export const materialKey = (name: string) => (name.split(' | ', 1)[0]).toLowerCase()
   .normalize('NFKD').replace(/^m_/, '').replace(/\.\d{3}$/, '').replace(/[^a-z0-9]/g, '');
 export const isTerrainMaterial = (name: string) => /^grass(?:green|lightgreen|darkgreen)/.test(materialKey(name));
-export const isFoliage = (name: string) => /^(?:palmleaf|am113037pinus$|dav01grasspine|mtpmv39nymphaea|mtpmv33cannaindica\d+(?:leaf|flower)|bunga1|plant|cam004|material1[12]$)/.test(name);
+export const isFoliage = (name: string) => /^(?:palmleaf|am113037pinus$|dav01grasspine|mtpmv39nymphaea|mtpmv33cannaindica\d+(?:leaf|flower)|bunga1|05default1$|plant|cam00439|cam004892|material1[12]$)/.test(name);
 
 export async function loadSurfaces(anisotropy: number) {
   const loader = new TextureLoader();
@@ -112,7 +112,9 @@ export function applySurface(
         float scale = inversesqrt(max(max(dot(tangent, tangent), dot(bitangent, bitangent)), 1e-14));
         vec3 sampleNormal = encoded * 2. - 1.;
         sampleNormal.xy *= finishRelief;
-        return normalize(n * max(sampleNormal.z, .12) + (tangent * sampleNormal.x + bitangent * sampleNormal.y) * scale);
+        vec3 perturbed = n * max(sampleNormal.z, .12) + (tangent * sampleNormal.x + bitangent * sampleNormal.y) * scale;
+        float pLen = length(perturbed);
+        return pLen > 1e-6 ? perturbed / pLen : n;
       }
     ` + shader.fragmentShader.replace('#include <map_fragment>', /* glsl */`
       vec3 coord = finishWorld / finishMeters;
@@ -125,7 +127,9 @@ export function applySurface(
         vec3 base = texture2D(finishColor, uvY).rgb;
         vec3 response = texture2D(finishResponse, uvY).rgb;
       ` : /* glsl */`
-        vec3 face = abs(normalize(cross(dFdx(finishWorld), dFdy(finishWorld))));
+        vec3 rawFace = cross(dFdx(finishWorld), dFdy(finishWorld));
+        float faceLen = length(rawFace);
+        vec3 face = faceLen > 1e-6 ? abs(rawFace / faceLen) : vec3(0., 1., 0.);
         vec3 weight = pow(face, vec3(6.));
         weight /= max(dot(weight, vec3(1.)), .0001);
         vec3 base = texture2D(finishColor, uvX).rgb * weight.x
@@ -162,7 +166,9 @@ export function applySurface(
         vec3 nx = finishPerturb(normal, -vViewPosition, uvX, texture2D(finishNormal, uvX).rgb);
         vec3 ny = finishPerturb(normal, -vViewPosition, uvY, texture2D(finishNormal, uvY).rgb);
         vec3 nz = finishPerturb(normal, -vViewPosition, uvZ, texture2D(finishNormal, uvZ).rgb);
-        normal = normalize(nx * weight.x + ny * weight.y + nz * weight.z);
+        vec3 nSum = nx * weight.x + ny * weight.y + nz * weight.z;
+        float nLen = length(nSum);
+        normal = nLen > 1e-6 ? nSum / nLen : normal;
       `}
     `).replace('#include <aomap_fragment>', /* glsl */`
       #include <aomap_fragment>

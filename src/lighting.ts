@@ -39,10 +39,10 @@ export function lightTheSite(scene: Scene, renderer: WebGLRenderer, compact: boo
       void main() {
         vec3 ray = normalize(skyDirection);
         float elevation = max(0.0, ray.y);
-        vec3 color = mix(horizon, zenith, pow(elevation, .36));
+        vec3 color = mix(horizon, zenith, pow(max(elevation, 1e-4), .36));
         color = mix(color, ground, (1. - smoothstep(-.34, -.01, ray.y)));
         float warmth = max(dot(ray, sun), 0.);
-        color += vec3(.18, .15, .095) * pow(warmth, 12.);
+        color += vec3(.18, .15, .095) * (warmth > 1e-4 ? pow(warmth, 12.) : 0.);
         vec2 cloudPoint = ray.xz / max(.14, ray.y + .14) * vec2(1.5, 2.8);
         float cloudNoise = skyNoise(cloudPoint) * .60 + skyNoise(cloudPoint * 2.15) * .27
           + skyNoise(cloudPoint * 4.3) * .13;
@@ -178,7 +178,9 @@ export async function makeSurroundings(compact: boolean) {
         float outside = smoothstep(25., 56., fromSite);
         float thickness = max(0., distanceToLand - 14.) * mix(.005, .032, outside);
         float haze = (1. - exp(-thickness)) * mix(.53, .97, outside);
-        float backlight = pow(max(dot(normalize(viewLine), hazeSun), 0.), 2.);
+        float vLen = length(viewLine);
+        float bl = vLen > 1e-4 ? max(0., dot(viewLine / vLen, hazeSun)) : 0.;
+        float backlight = bl * bl;
         gl_FragColor.rgb = mix(gl_FragColor.rgb, mix(hazeCool, hazeWarm, backlight * .73), haze);
       `);
   };
