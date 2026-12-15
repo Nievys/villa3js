@@ -13,7 +13,7 @@ import type { SMAAPass } from 'three/addons/postprocessing/SMAAPass.js';
 import { FXAAShader } from 'three/addons/shaders/FXAAShader.js';
 import { colorGrade, PresentFrame, SiteBloom, SiteOcclusion } from './film';
 import { applySurface, isFoliage, loadSurfaces, matchSurface, materialKey } from './materials';
-import { makeMeadow } from './meadow';
+import type { plantTheSite } from './planting';
 import { ContactShadows } from './contact-shadows';
 import { lightTheSite, makeSurroundings, sunDirection } from './lighting';
 import { makeTerrainBlend } from './terrain';
@@ -40,7 +40,7 @@ const tiltShader = {
     varying vec2 vUv;
     void main() {
       float distanceFromFocus = abs(dot(vUv - vec2(.5, .51), axis));
-      float blur = smoothstep(.17, .54, distanceFromFocus) * mixAmount * 7.0;
+      float blur = smoothstep(.17, .54, distanceFromFocus) * mixAmount * 4.4;
       vec2 sampleSize = blur / max(size, vec2(1.));
       vec4 rgb = texture2D(tDiffuse, vUv) * .242;
       rgb += texture2D(tDiffuse, vUv + sampleSize * vec2(1., 0.)) * .1263;
@@ -74,7 +74,7 @@ export class Viewer {
   private readonly contact: ContactShadows;
   private readonly occlusion: SiteOcclusion;
   private readonly lighting: ReturnType<typeof lightTheSite>;
-  private readonly atmosphericFog = new FogExp2('#a8d2e7', .0047);
+  private readonly atmosphericFog = new FogExp2('#a8a298', .0055);
   private readonly bufferSize = new Vector2();
   private surfaces?: Awaited<ReturnType<typeof loadSurfaces>>;
   private readonly draco = new DRACOLoader().setDecoderPath(media('draco/')).setWorkerLimit(3);
@@ -109,6 +109,7 @@ export class Viewer {
     tilt: number; place: Place; done: () => void;
   };
   private ponds?: ReturnType<typeof createPonds>;
+  private planting?: ReturnType<typeof plantTheSite>;
   private collision?: WalkSpace;
   private preparingCollision?: Promise<WalkSpace>;
 
@@ -121,10 +122,10 @@ export class Viewer {
     this.renderer.shadowMap.type = PCFShadowMap;
     this.renderer.shadowMap.autoUpdate = false;
     this.renderer.toneMapping = ACESFilmicToneMapping;
-    this.renderer.toneMappingExposure = 1.15;
-    this.scene.background = new Color('#b7b398');
+    this.renderer.toneMappingExposure = 1.0;
+    this.scene.background = new Color('#b4a099');
     this.scene.fog = this.atmosphericFog;
-    this.lighting = lightTheSite(this.scene, this.renderer, this.compact);
+    this.lighting = lightTheSite(this.scene, this.compact);
 
     const depth = new DepthTexture(1, 1, UnsignedIntType);
     this.composer = new EffectComposer(this.renderer, new WebGLRenderTarget(1, 1, {
@@ -150,14 +151,17 @@ export class Viewer {
   }
 
   async load(progress: (fraction?: number) => void) {
-    const [{ scene }, { scene: repairs }, { scene: vegetation }, surfaces, landscape] = await Promise.all([
+    const planting = import('./planting');
+    const [{ scene }, { scene: repairs }, { scene: vegetation }, plants, surfaces, landscape, plantingTools] = await Promise.all([
       this.loader.loadAsync(media('models/villa.glb'), (event) => {
         progress(event.lengthComputable ? event.loaded / event.total : undefined);
       }),
       this.loader.loadAsync(media('models/site-repairs.glb')),
       this.loader.loadAsync(media('models/vegetation.glb')),
+      planting.then(module => module.loadPlantVariants(this.loader)),
       loadSurfaces(this.compact ? 3 : 8),
       makeSurroundings(this.compact),
+      planting,
       this.lighting.ready,
       this.compact ? undefined : import('three/addons/postprocessing/SMAAPass.js').then(({ SMAAPass }) => {
         this.smaa = new SMAAPass();
@@ -168,14 +172,16 @@ export class Viewer {
     this.scene.add(landscape);
     scene.add(repairs, vegetation);
     scene.updateMatrixWorld(true);
+    plantingTools.hideLegacyPlanting(scene);
     this.bounds.setFromObject(scene);
     this.ponds = createPonds(scene, this.scene, this.renderer, this.compact);
     this.drawMaterials(scene);
     this.scene.add(scene);
     const cliff = makeTerrainBlend(scene, surfaces.get('grass')?.color, surfaces.get('masonry')?.color);
     if (cliff) this.scene.add(cliff);
-    const meadow = makeMeadow(scene, this.compact, this.windTime);
-    if (meadow) this.scene.add(meadow);
+    this.planting = plantingTools.plantTheSite(scene, cliff, plants, this.compact, this.windTime,
+      (x, y, z) => this.ponds?.contains(x, y, z) ?? false);
+    this.scene.add(this.planting.group);
     this.renderer.compile(this.scene, this.camera);
     this.hasModel = true;
     this.render(performance.now());
@@ -193,6 +199,7 @@ export class Viewer {
     this.antialias.dispose();
     this.lighting.dispose();
     this.draco.dispose();
+    this.planting?.dispose();
     this.ponds?.dispose();
     this.localProbe?.dispose();
     for (const surface of this.surfaces?.values() ?? []) {
@@ -424,7 +431,7 @@ export class Viewer {
           material.customProgramCacheKey = () => 'villa-cascade-flow';
         } else if (isFoliage(name)) {
           const flower = /bunga|flower/.test(name);
-          const cutout = /^(?:am113037pinus$|cam00439)/.test(name);
+          const cutout = /^(?:palmleaf|am113037pinus$|cam00439)/.test(name);
           material.alphaTest = cutout ? .34 : 0;
           material.opacity = 1;
           material.transparent = false;
@@ -432,7 +439,7 @@ export class Viewer {
           material.side = DoubleSide;
           material.roughness = .86;
           if (material instanceof MeshPhysicalMaterial) material.specularIntensity = .23;
-          if (!material.map) material.color.set(flower ? '#eac3a7' : '#729b43');
+          if (!material.map) material.color.set(flower ? '#eac3a7' : '#748769');
           material.onBeforeCompile = (shader) => {
             shader.uniforms.windTime = this.windTime;
             shader.uniforms.leafSun = { value: sunDirection };
@@ -440,14 +447,13 @@ export class Viewer {
               #include <map_fragment>
               float greenMask = smoothstep(.015, .145, diffuseColor.g - max(diffuseColor.r, diffuseColor.b));
               float leafGray = dot(diffuseColor.rgb, vec3(.21, .72, .07));
-              vec3 richLeaf = max(vec3(0.), mix(vec3(leafGray), diffuseColor.rgb, 1.27)) * vec3(1.19, 1.23, .89);
-              diffuseColor.rgb = mix(diffuseColor.rgb, richLeaf, greenMask * .8);
+              diffuseColor.rgb = mix(diffuseColor.rgb, mix(vec3(leafGray), diffuseColor.rgb, .76), greenMask);
             `).replace('#include <emissivemap_fragment>', /* glsl */`
               #include <emissivemap_fragment>
               vec3 leafLight = normalize(mat3(viewMatrix) * leafSun);
               float ndl = max(0., -dot(normal, leafLight));
               float transmitted = ndl > 1e-4 ? pow(ndl, 1.35) : 0.;
-              totalEmissiveRadiance += diffuseColor.rgb * vec3(1.20, 1.11, .65) * greenMask * (.052 + transmitted * .27);
+              totalEmissiveRadiance += diffuseColor.rgb * vec3(1.12, 1.07, .76) * greenMask * (.020 + transmitted * .15);
             `);
             shader.vertexShader = 'uniform float windTime;\n' + shader.vertexShader.replace('#include <begin_vertex>', /* glsl */`
               #include <begin_vertex>
@@ -468,7 +474,7 @@ export class Viewer {
                 activeWind = smoothstep(.27, .76, windPatch);
               #endif
               float phase = windTime * 1.06 + wp.x * .39 + wp.z * .56;
-              vec3 drift = vec3(.038 * sin(phase) + .018 * sin(phase * 2.7), .013 * sin(phase + .34), .028 * sin(phase + 1.55));
+              vec3 drift = vec3(.023 * sin(phase) + .010 * sin(phase * 2.7), .007 * sin(phase + .34), .015 * sin(phase + 1.55));
               vec3 bx = windBasis[0].xyz, by = windBasis[1].xyz, bz = windBasis[2].xyz;
               transformed += activeWind * vec3(dot(drift, bx), dot(drift, by), dot(drift, bz))
                 / max(vec3(dot(bx,bx), dot(by,by), dot(bz,bz)), vec3(.00001));
@@ -634,7 +640,7 @@ export class Viewer {
     this.antialias.enabled = this.compact || !this.smaa;
     if (this.smaa) this.smaa.enabled = !this.compact;
     const nearGround = 1 - MathUtils.smoothstep(this.camera.position.y, 4, 27);
-    this.atmosphericFog.density = MathUtils.lerp(.0046, .0080, nearGround);
+    this.atmosphericFog.density = MathUtils.lerp(.0038, .0071, nearGround);
     if (this.shadowDirty) {
       this.renderer.shadowMap.needsUpdate = true;
       this.shadowDirty = false;

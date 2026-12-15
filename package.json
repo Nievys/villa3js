@@ -8,7 +8,8 @@
     "build": "tsc --noEmit && vite build",
     "preview": "vite preview",
     "prepare:model": "node scripts/prepare-model.mjs",
-    "prepare:draco": "node --max-old-space-size=5200 scripts/prepare-draco-villa.mjs"
+    "prepare:draco": "node --max-old-space-size=5200 scripts/prepare-draco-villa.mjs",
+    "prepare:planting": "node scripts/prepare-planting.mjs"
   },
   "dependencies": {
     "@fontsource-variable/dm-sans": "^5.3.1",

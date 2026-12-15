@@ -8,12 +8,12 @@ type Surface = {
 };
 
 const surfaceSpecs = {
-  masonry: { meters: 2.38, tint: '#e3ded5', relief: .78, planar: false, rotation: 0, variation: .09 },
-  path: { meters: 2.0, tint: '#e5deda', relief: .75, planar: false, rotation: .24, variation: .11 },
-  deck: { meters: 2.46, tint: '#e0cbb1', relief: .62, planar: true, rotation: .30, variation: .08 },
-  tile: { meters: 1.44, tint: '#9cc2be', relief: .37, planar: false, rotation: 0, variation: .05 },
-  grass: { meters: 5.1, tint: '#bddf84', relief: .46, planar: false, rotation: .24, variation: .32 },
-  plaster: { meters: 3.35, tint: '#cbd0ce', relief: .42, planar: false, rotation: 0, variation: .10 },
+  masonry: { meters: 2.38, tint: '#ebe2d5', relief: 1.03, height: .069, rotation: 0, variation: .08 },
+  path: { meters: 2.0, tint: '#e1d9cc', relief: .95, height: .042, rotation: .24, variation: .08 },
+  deck: { meters: 2.46, tint: '#e2ceb7', relief: .73, height: .014, rotation: .30, variation: .065 },
+  tile: { meters: 1.44, tint: '#b3c4be', relief: .56, height: .009, rotation: 0, variation: .04 },
+  grass: { meters: 4.5, tint: '#b4c7a1', relief: .46, height: 0, rotation: .24, variation: .26 },
+  plaster: { meters: 3.35, tint: '#ddd7cb', relief: .42, height: .004, rotation: 0, variation: .06 },
 } as const;
 
 type SurfaceName = keyof typeof surfaceSpecs;
@@ -82,6 +82,7 @@ export function applySurface(
     shader.uniforms.finishResponse = { value: surface.response };
     shader.uniforms.finishMeters = { value: spec.meters };
     shader.uniforms.finishRelief = { value: spec.relief * (compact ? .78 : 1) };
+    shader.uniforms.finishHeight = { value: spec.height / spec.meters };
     shader.uniforms.finishRotation = { value: spec.rotation };
     shader.uniforms.finishVariation = { value: spec.variation };
 
@@ -97,7 +98,28 @@ export function applySurface(
     shader.fragmentShader = /* glsl */`
       varying vec3 finishWorld;
       uniform sampler2D finishColor, finishNormal, finishResponse;
-      uniform float finishMeters, finishRelief, finishRotation, finishVariation;
+      uniform float finishMeters, finishRelief, finishHeight, finishRotation, finishVariation;
+
+      vec2 finishParallax(vec2 original, vec2 slope, float amount) {
+        vec2 gradX = dFdx(original), gradY = dFdy(original);
+        if (amount < .000015) return original;
+        const int layers = ${compact ? 6 : 12};
+        const float unit = 1. / float(layers);
+        vec2 stepUv = slope * amount * unit;
+        vec2 uv = original;
+        float surfaceDepth = 1. - textureGrad(finishResponse, uv, gradX, gradY).b;
+        float layer = 0., previous = surfaceDepth;
+        for (int i = 0; i < layers; i++) {
+          if (layer >= surfaceDepth) break;
+          previous = surfaceDepth;
+          uv -= stepUv;
+          layer += unit;
+          surfaceDepth = 1. - textureGrad(finishResponse, uv, gradX, gradY).b;
+        }
+        float before = previous - (layer - unit);
+        float after = layer - surfaceDepth;
+        return uv + stepUv * clamp(after / max(.0001, before + after), 0., 1.);
+      }
 
       float finishMacro(vec2 p) {
         return sin(p.x * .93 + p.y * .29) * .48 + cos(p.y * 1.28 - p.x * .34) * .32
@@ -119,40 +141,49 @@ export function applySurface(
     ` + shader.fragmentShader.replace('#include <map_fragment>', /* glsl */`
       vec3 coord = finishWorld / finishMeters;
       float rotSin = sin(finishRotation), rotCos = cos(finishRotation);
-      vec2 uvY = mat2(rotCos, -rotSin, rotSin, rotCos) * coord.xz;
+      mat2 uvRotation = mat2(rotCos, -rotSin, rotSin, rotCos);
+      vec2 uvY = uvRotation * coord.xz;
       vec2 uvX = vec2(-coord.z, coord.y);
       vec2 uvZ = coord.xy;
-
-      ${spec.planar ? /* glsl */`
-        vec3 base = texture2D(finishColor, uvY).rgb;
-        vec3 response = texture2D(finishResponse, uvY).rgb;
-      ` : /* glsl */`
-        vec3 rawFace = cross(dFdx(finishWorld), dFdy(finishWorld));
-        float faceLen = length(rawFace);
-        vec3 face = faceLen > 1e-6 ? abs(rawFace / faceLen) : vec3(0., 1., 0.);
-        vec3 weight = pow(face, vec3(6.));
-        weight /= max(dot(weight, vec3(1.)), .0001);
-        vec3 base = texture2D(finishColor, uvX).rgb * weight.x
-          + texture2D(finishColor, uvY).rgb * weight.y + texture2D(finishColor, uvZ).rgb * weight.z;
-        vec3 response = texture2D(finishResponse, uvX).rgb * weight.x
-          + texture2D(finishResponse, uvY).rgb * weight.y + texture2D(finishResponse, uvZ).rgb * weight.z;
-      `}
+      vec2 colorX = uvX, colorY = uvY, colorZ = uvZ;
+      vec3 rawFace = cross(dFdx(finishWorld), dFdy(finishWorld));
+      float faceLen = length(rawFace);
+      vec3 face = faceLen > 1e-6 ? abs(rawFace / faceLen) : vec3(0., 1., 0.);
+      vec3 weight = pow(face, vec3(6.));
+      weight /= max(dot(weight, vec3(1.)), .0001);
+      ${spec.height > 0 ? /* glsl */`
+        vec3 deltaToEye = cameraPosition - finishWorld;
+        float eyeDistance = length(deltaToEye);
+        vec3 eye = deltaToEye / max(eyeDistance, .001);
+        float closeDetail = finishHeight * (1. - smoothstep(${compact ? '3., 11.' : '6., 23.'}, eyeDistance));
+        vec3 strength = smoothstep(vec3(.04), vec3(.26), weight) * closeDetail;
+        colorX = finishParallax(uvX, vec2(-eye.z, eye.y) / max(.27, abs(eye.x)), strength.x);
+        colorY = finishParallax(uvY, uvRotation * eye.xz / max(.27, abs(eye.y)), strength.y);
+        colorZ = finishParallax(uvZ, eye.xy / max(.27, abs(eye.z)), strength.z);
+      ` : ''}
+      vec3 base = textureGrad(finishColor, colorX, dFdx(uvX), dFdy(uvX)).rgb * weight.x
+        + textureGrad(finishColor, colorY, dFdx(uvY), dFdy(uvY)).rgb * weight.y
+        + textureGrad(finishColor, colorZ, dFdx(uvZ), dFdy(uvZ)).rgb * weight.z;
+      vec3 response = textureGrad(finishResponse, colorX, dFdx(uvX), dFdy(uvX)).rgb * weight.x
+        + textureGrad(finishResponse, colorY, dFdx(uvY), dFdy(uvY)).rgb * weight.y
+        + textureGrad(finishResponse, colorZ, dFdx(uvZ), dFdy(uvZ)).rgb * weight.z;
 
       ${name === 'grass' ? /* glsl */`
         float patches = .5 + .5 * finishMacro(finishWorld.xz * .72);
         vec3 newPatch = texture2D(finishColor, vec2(-uvY.y, uvY.x) * 1.37 + vec2(.38, .62)).rgb;
         base = mix(base, newPatch, smoothstep(.26, .68, patches) * .58);
         float grassChroma = dot(base, vec3(.2126, .7152, .0722));
-        base = mix(base, vec3(grassChroma * .91, grassChroma * 1.58, grassChroma * .47), .77);
+        base = mix(base, vec3(grassChroma * .71, grassChroma * 1.38, grassChroma * .55), .67);
       ` : ''}
       ${name === 'masonry' || name === 'deck' ? 'base = mix(vec3(dot(base, vec3(.2126, .7152, .0722))), base, .72);' : ''}
-      ${name === 'path' ? 'base *= 1.44;' : ''}
+      ${name === 'path' ? 'base *= 1.26;' : ''}
       ${poolFloor ? /* glsl */`
         vec2 tiles = finishWorld.xz / .24;
         vec2 inset = min(fract(tiles), 1. - fract(tiles));
         vec2 pixel = fwidth(tiles);
-        float ceramic = smoothstep(.012 - pixel.x, .012 + pixel.x, inset.x)
-          * smoothstep(.012 - pixel.y, .012 + pixel.y, inset.y);
+        vec2 bevel = max(pixel, vec2(.05));
+        float ceramic = smoothstep(.016, .016 + bevel.x, inset.x)
+          * smoothstep(.016, .016 + bevel.y, inset.y);
         float clay = fract(sin(dot(floor(tiles), vec2(127.1, 311.7))) * 43758.5453);
         base = mix(vec3(.19, .26, .25), mix(vec3(.34, .57, .52), base, .49) * (.83 + clay * .29), ceramic);
       ` : ''}
@@ -160,16 +191,19 @@ export function applySurface(
     `).replace('#include <roughnessmap_fragment>', /* glsl */`
       float roughnessFactor = mix(roughness, response.g, .76);
     `).replace('#include <normal_fragment_maps>', /* glsl */`
-      ${spec.planar ? /* glsl */`
-        normal = finishPerturb(normal, -vViewPosition, uvY, texture2D(finishNormal, uvY).rgb);
-      ` : /* glsl */`
-        vec3 nx = finishPerturb(normal, -vViewPosition, uvX, texture2D(finishNormal, uvX).rgb);
-        vec3 ny = finishPerturb(normal, -vViewPosition, uvY, texture2D(finishNormal, uvY).rgb);
-        vec3 nz = finishPerturb(normal, -vViewPosition, uvZ, texture2D(finishNormal, uvZ).rgb);
-        vec3 nSum = nx * weight.x + ny * weight.y + nz * weight.z;
-        float nLen = length(nSum);
-        normal = nLen > 1e-6 ? nSum / nLen : normal;
-      `}
+      vec3 nx = finishPerturb(normal, -vViewPosition, uvX, textureGrad(finishNormal, colorX, dFdx(uvX), dFdy(uvX)).rgb);
+      vec3 ny = finishPerturb(normal, -vViewPosition, uvY, textureGrad(finishNormal, colorY, dFdx(uvY), dFdy(uvY)).rgb);
+      vec3 nz = finishPerturb(normal, -vViewPosition, uvZ, textureGrad(finishNormal, colorZ, dFdx(uvZ), dFdy(uvZ)).rgb);
+      vec3 nSum = nx * weight.x + ny * weight.y + nz * weight.z;
+      float nLen = length(nSum);
+      normal = nLen > 1e-6 ? nSum / nLen : normal;
+      ${poolFloor ? /* glsl */`
+        vec3 px = dFdx(-vViewPosition), py = dFdy(-vViewPosition);
+        vec3 gradX = cross(py, normal), gradY = cross(normal, px);
+        float pixelArea = max(1e-9, abs(dot(px, gradX)));
+        vec3 grout = .0028 * (gradX * dFdx(ceramic) + gradY * dFdy(ceramic)) / pixelArea;
+        normal = normalize(normal - grout / max(1., length(grout) * 1.3));
+      ` : ''}
     `).replace('#include <aomap_fragment>', /* glsl */`
       #include <aomap_fragment>
       reflectedLight.indirectDiffuse *= mix(1., response.r, .58);

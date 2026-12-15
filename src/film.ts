@@ -37,7 +37,7 @@ const safeColorGlsl = /* glsl */`
 
 export class SiteBloom extends Pass {
   private readonly layer = new WebGLRenderTarget(1, 1, { type: HalfFloatType, depthBuffer: false });
-  private readonly bloom = new UnrealBloomPass(new Vector2(512, 512), .20, .40, .85);
+  private readonly bloom = new UnrealBloomPass(new Vector2(512, 512), .095, .37, 1.28);
   private readonly copy = new ShaderMaterial({
     uniforms: { source: { value: null } },
     vertexShader: screenVertex,
@@ -82,7 +82,7 @@ export class SiteBloom extends Pass {
 export class SiteOcclusion extends GTAOPass {
   constructor(scene: Scene, camera: PerspectiveCamera, depth: DepthTexture) {
     super(scene, camera, 512, 512, { depthTexture: depth });
-    this.blendIntensity = .89;
+    this.blendIntensity = .77;
     this.setSceneClipBox(new Box3(new Vector3(-12, -9.5, -63), new Vector3(42, 17, 12)));
     this.updateGtaoMaterial({ radius: .96, distanceExponent: 1.44, thickness: .235, distanceFallOff: .74, samples: 24 });
     this.updatePdMaterial({ radius: 4, rings: 2, samples: 12, depthPhi: 2.8, normalPhi: 3.5 });
@@ -148,18 +148,12 @@ export function colorGrade() {
       void main() {
         vec3 color = safeColor(texture2D(tDiffuse, vUv).rgb);
         float luma = dot(color, vec3(.2126, .7152, .0722));
-        float shadow = 1. - smoothstep(.05, .47, luma);
-        float highlight = smoothstep(.43, 1.8, luma);
-        vec3 shadowTint = vec3(.933, 1.015, 1.105);
-        vec3 highlightTint = vec3(1.042, 1.013, .959);
-        color = mix(color, color * shadowTint, shadow);
-        color = mix(color, color * highlightTint, highlight);
-        float vibrance = .185 * (1. - highlight * .58) * smoothstep(.035, .24, luma);
-        color += (color - vec3(dot(color, vec3(.2126, .7152, .0722)))) * vibrance;
-        color = color * (.99 + smoothstep(.08, .55, luma) * .069);
+        float highlights = smoothstep(.5, 1.7, luma);
+        vec3 chroma = color - vec3(luma);
+        color -= chroma * (.12 + .09 * highlights);
         vec2 frame = (vUv - .5) * vec2(1., .73);
         float vignette = smoothstep(.25, .69, length(frame));
-        gl_FragColor = vec4(max(color, vec3(0.)) * (1. - .16 * vignette), 1.);
+        gl_FragColor = vec4(max(color, vec3(0.)) * (1. - .065 * vignette), 1.);
       }
     `,
   });

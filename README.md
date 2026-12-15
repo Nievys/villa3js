@@ -28,7 +28,7 @@ Host folder `dist/` di server statis. Aset model, gambar fallback, dan font disa
 
 ## Model dan jalur
 
-- [GLB utama](public/models/villa.glb) berukuran sekitar 31,7 MB dan mempertahankan node `20261203_update pond villa 1 dan 3`. `DRACOLoader` memakai decoder lokal. Script persiapan menyelaraskan unit model ke jalur yang sudah ada, menyederhanakan vegetasi yang padat, dan memulihkan gambar tekstur untuk 133 material dari aset sebelumnya.
+- [GLB utama](public/models/villa.glb) berukuran sekitar 22 MB dan mempertahankan node `20261203_update pond villa 1 dan 3`. `DRACOLoader` memakai decoder lokal. Script persiapan menyelaraskan unit model ke jalur yang sudah ada, menyederhanakan vegetasi yang padat, dan memulihkan gambar tekstur dari aset sebelumnya.
 - [Perbaikan tapak](public/models/site-repairs.glb) memuat tangga penghubung Vila 3, isian tanah di area tangga taman, dan dasar delapan bidang air. Tanah penyambung di sisi jurang dibentuk dari tepian material rumput pada model baru. [Model Blender](model-source/villa-showcase.blend) menyimpan hasil impor awal beserta perbaikan yang menjadi acuan.
 - Collider memakai geometri tapak, tangga, dinding, kaca, dan kolom. Dekorasi kecil dilewati. Tangga penghubung Vila 3 memakai permukaan pijak kontinu di atas tepi anak tangga. Tinggi mata 1,49 m, dengan FOV vertikal 70° di desktop dan 72° di ponsel. Viewpoint dan posisi masuk ada di [src/locations.ts](src/locations.ts).
 
@@ -39,10 +39,16 @@ npm run prepare:draco -- "/path/ke/Untitled.glb" \
   model-source/previous-villa.glb public/models model-source/previous-garden.glb
 ```
 
-## Cahaya, air, dan gerak
+## Vegetasi, cahaya sore, dan relief material
 
-Panorama siang cerah, cahaya matahari miring, dan kabut biru membentuk lapisan terang dan teduh. Batu dan tanah dibuat lebih matte. Kaca memakai clearcoat dan dedaunan memakai potongan alfa serta transmisi cahaya dari belakang. Kolam menggabungkan Fresnel, pantulan planar, refraksi, dan kilau berpola di dasar berubin. Air terjun memakai aliran warna serta normal animasi.
+Rumput instanced berasal dari Ophiopogon dan Setaria. Semak Cistus, kelompok kana, dan pohon Alnus mengisi lapisan tanaman di lereng. Pohon dengan geometri lebih ringan memperpanjang kanopi ke lanskap di luar tapak. Penempatan menyisakan ruang untuk kolam, tangga, jalur, dan garis pandang kamera. Geometri tanaman disederhanakan dengan mempertahankan batas bilah, daun, dan UV masing-masing.
 
-Render desktop memakai GTAO, SMAA, ACES Filmic pada exposure 1,15, dan pendar halus dari UnrealBloomPass di target terpisah. WebGL Three.js versi proyek memakai PCF untuk bayangan lembut. Profil ponsel memakai FXAA dan mengurangi resolusi, jumlah rumput, serta biaya pantulan. Rumput instanced berjumlah hingga sekitar 10.600 rumpun.
+Aset sumber disimpan sebagai `rumput1.glb`, `rumput2.glb`, `bush1.glb`, dan `pohon1.glb` di `model-source/`. Untuk membangun ulang keempat GLB Draco versi web, jalankan perintah berikut.
 
-Aset fotografi Poly Haven berlisensi CC0. [Batu](https://polyhaven.com/a/rock_wall_15) · [Jalur](https://polyhaven.com/a/stone_pathway_02) · [Kayu](https://polyhaven.com/a/wood_floor_deck) · [Ubin](https://polyhaven.com/a/stone_tiles_02) · [Rumput](https://polyhaven.com/a/grass_ground) · [Plester](https://polyhaven.com/a/beige_wall_001) · [Bukit](https://polyhaven.com/a/aerial_grass_rock) · [Langit Kloofendal](https://polyhaven.com/a/kloofendal_38d_partly_cloudy_puresky)
+```sh
+npm run prepare:planting
+```
+
+HDRI fotografis Qwantani Sunset memberi warna langit dan pantulan, dengan lampu matahari pada elevasi sekitar 6° yang mengikuti posisinya dalam panorama. Peta ketinggian yang sepadan dengan tekstur batu, jalur, kayu, ubin, dan plester tersimpan pada kanal biru peta `*-surface.webp`. Shader menggabungkannya dengan normal dan roughness agar alur, nat, dan relief bereaksi terhadap sudut pandang dan cahaya. Render desktop memakai GTAO, SMAA, ACES Filmic, bayangan lembut PCF, dan bloom tipis. Profil ponsel memakai FXAA dan mengurangi resolusi, kepadatan tanaman, serta biaya pantulan.
+
+Aset fotografi Poly Haven berlisensi CC0. [Batu](https://polyhaven.com/a/rock_wall_15) · [Jalur](https://polyhaven.com/a/stone_pathway_02) · [Kayu](https://polyhaven.com/a/wood_floor_deck) · [Ubin](https://polyhaven.com/a/stone_tiles_02) · [Rumput](https://polyhaven.com/a/grass_ground) · [Plester](https://polyhaven.com/a/beige_wall_001) · [Bukit](https://polyhaven.com/a/aerial_grass_rock) · [Qwantani Sunset](https://polyhaven.com/a/qwantani_sunset_puresky)
