@@ -9,11 +9,11 @@
     <title>Vila 1 &amp; 3 — Tur 3D</title>
   </head>
   <body>
-    <main id="showcase" data-mode="overview">
+    <main id="showcase" data-mode="view">
       <div class="view" id="view">
         <picture>
-          <source id="poster-portrait" media="(max-aspect-ratio: 1/1)" srcset="./views/tapak-portrait.webp">
-          <img id="poster" class="poster" src="./views/tapak.webp" alt="">
+          <source id="poster-portrait" media="(max-aspect-ratio: 1/1)" srcset="./views/gerbang-portrait.webp">
+          <img id="poster" class="poster" src="./views/gerbang.webp" alt="">
         </picture>
         <canvas id="scene" aria-label="Model tiga dimensi Vila 1 dan 3"></canvas>
         <div class="shade" aria-hidden="true"></div>
@@ -28,7 +28,7 @@
       </header>
       <section class="intro" aria-labelledby="title">
         <h1 id="title">Vila 1 <em>&amp;</em> 3</h1>
-        <p id="caption">Dua vila di antara teras hijau dan kolam bertingkat.</p>
+        <p id="caption">Di tepi kolam, menghadap jalur taman menuju Vila 1.</p>
       </section>
       <aside id="locations" class="locations" aria-label="Lokasi tur">
         <button class="locations-toggle" id="locations-toggle" type="button" aria-expanded="false" aria-controls="location-list"></button>
@@ -37,11 +37,11 @@
       <footer class="viewer-footer">
         <div class="mode-info">
           <span class="mode-dot" aria-hidden="true"></span>
-          <span id="mode" aria-live="polite">Tampilan udara</span>
+          <span id="mode" aria-live="polite">Gerbang Kolam</span>
         </div>
-        <p class="hint" id="hint">Pilih titik untuk melihat lebih dekat</p>
+        <p class="hint" id="hint">Klik pemandangan untuk menjelajah</p>
         <div class="action-panel">
-          <button id="action" class="action" type="button">Mulai dari kolam</button>
+          <button id="action" class="action" type="button">Jelajahi</button>
         </div>
       </footer>
       <div id="touch" class="touch" hidden>
