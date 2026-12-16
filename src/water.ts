@@ -47,11 +47,11 @@ const pondShader = {
       vec3 viewRaw = cameraPosition - worldPoint;
       vec3 view = length(viewRaw) > 1e-5 ? normalize(viewRaw) : vec3(0., 1., 0.);
       float ndotv = clamp(dot(view, normal), 0., 1.);
-      float fresnel = .03 + .97 * pow(max(1e-4, 1.0 - ndotv), 4.2);
+      float fresnel = .11 + .89 * pow(max(1e-4, 1.0 - ndotv), 3.5);
       vec3 halfRaw = view + sun;
       vec3 halfVector = length(halfRaw) > 1e-5 ? normalize(halfRaw) : normal;
       float gloss = clamp(dot(normal, halfVector), 0., 1.);
-      float highlight = gloss > 1e-4 ? pow(gloss, 390.) * 1.16 + pow(gloss, 78.) * .18 : 0.;
+      float highlight = gloss > 1e-4 ? pow(gloss, 390.) * 1.46 + pow(gloss, 78.) * .22 : 0.;
       float lattice = .5 + .5 * sin(dot(p, vec2(10.9, 6.9)) + sin(waveA) * 2.1 + sin(waveB) * 1.6);
       float web = .5 + .5 * cos(dot(p, vec2(-9.7, 8.13)) + sin(waveB) * 1.58 - time * 1.3);
       float causticBase = max(0., max(lattice, web));
@@ -76,17 +76,17 @@ const pondShader = {
           base = mix(color, bed, transmission) + bed * caustic * .29 * smoothstep(.04, .3, gap);
         }
       }
-      vec3 sky = mix(vec3(.075, .32, .61), vec3(.39, .68, .80), 1. - ndotv);
+      vec3 sky = mix(vec3(.088, .24, .39), vec3(.30, .47, .59), 1. - ndotv);
       vec3 reflected = sky;
       if (mirror > .01 && projected.w > 0.) {
-        vec2 uv = projected.xy / projected.w + slope * .095;
+        vec2 uv = projected.xy / projected.w + slope * .067;
         vec2 edge = smoothstep(vec2(0.), vec2(.028), uv) * (1. - smoothstep(vec2(.972), vec2(1.), uv));
         vec3 rawReflect = texture2D(tDiffuse, clamp(uv, .001, .999)).rgb;
         bvec3 badReflect = bvec3(isnan(rawReflect.r) || isinf(rawReflect.r), isnan(rawReflect.g) || isinf(rawReflect.g), isnan(rawReflect.b) || isinf(rawReflect.b));
         vec3 reflectSample = mix(clamp(rawReflect, vec3(0.), vec3(24.)), sky, badReflect);
         reflected = mix(sky, reflectSample, mirror * edge.x * edge.y);
       }
-      vec3 water = mix(base, reflected, clamp(fresnel + .04, 0., .96))
+      vec3 water = mix(base, reflected, clamp(fresnel + .09, 0., .96))
         + vec3(1.12, .99, .73) * highlight;
       gl_FragColor = vec4(water, 1.);
       #include <tonemapping_fragment>
@@ -129,6 +129,10 @@ export function createPonds(site: Object3D, scene: Scene, renderer: WebGLRendere
   });
   const frustum = new Frustum();
   const viewProjection = new Matrix4();
+  const captureAt = new Vector3();
+  const captureOrientation = new Quaternion();
+  const captureProjection = new Matrix4();
+  let captured = -Infinity;
   const ponds: {
     reflector: Reflector; at: Vector3; material: ShaderMaterial; refreshed: number;
     cameraAt: Vector3; orientation: Quaternion;
@@ -156,8 +160,8 @@ export function createPonds(site: Object3D, scene: Scene, renderer: WebGLRendere
     geometry.computeBoundingBox();
     geometry.computeBoundingSphere();
     const reflector = new Reflector(geometry, {
-      shader: pondShader, color: new Color('#246870'), textureWidth: compact ? 256 : 960,
-      textureHeight: compact ? 144 : 540, clipBias: .005, multisample: 0,
+      shader: pondShader, color: new Color('#246870'), textureWidth: compact ? 320 : 1120,
+      textureHeight: compact ? 180 : 630, clipBias: .005, multisample: 0,
     });
     reflector.position.copy(at);
     reflector.position.y += .009;
@@ -180,8 +184,7 @@ export function createPonds(site: Object3D, scene: Scene, renderer: WebGLRendere
   const update = (time: number, camera: PerspectiveCamera, width: number, height: number, quality: boolean, now: number) => {
     camera.updateMatrixWorld();
     frustum.setFromProjectionMatrix(viewProjection.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse));
-    let closest: typeof ponds[number] | undefined;
-    let distance = Infinity;
+    const visible: { pond: typeof ponds[number]; distance: number }[] = [];
     for (const pond of ponds) {
       const uniforms = pond.material.uniforms;
       uniforms.mirror.value = uniforms.hasCapture.value = 0;
@@ -190,39 +193,58 @@ export function createPonds(site: Object3D, scene: Scene, renderer: WebGLRendere
       uniforms.cameraRange.value.set(camera.near, camera.far);
       if (!frustum.intersectsObject(pond.reflector) || camera.position.y < pond.at.y + .06) continue;
       const d = camera.position.distanceTo(pond.at) - (pond.reflector.geometry.boundingSphere?.radius ?? 0) * .5;
-      if (d < distance) { closest = pond; distance = d; }
+      if (d <= 125) visible.push({ pond, distance: d });
     }
-    if (!closest || distance > 125) return;
+    if (!visible.length) return;
+    visible.sort((a, b) => a.distance - b.distance);
+    const mirrors = visible.slice(0, quality ? 2 : 1).filter(({ distance }) => distance < (quality ? 48 : 23));
     const scale = Math.min(quality ? .72 : .52, (quality ? 1100 : 620) / width);
-    capture.setSize(Math.max(1, Math.round(width * scale)), Math.max(1, Math.round(height * scale)));
-    const previous = renderer.getRenderTarget();
-    const xrEnabled = renderer.xr.enabled;
-    const autoClear = renderer.autoClear;
-    try {
-      renderer.xr.enabled = false;
-      renderer.autoClear = true;
-      for (const { reflector } of ponds) reflector.visible = false;
-      renderer.setRenderTarget(capture);
-      renderer.render(scene, camera);
-      for (const { material } of ponds) material.uniforms.hasCapture.value = 1;
-
-      if (quality && distance < 30) {
-        const { reflector, material } = closest;
-        const moved = closest.cameraAt.distanceToSquared(camera.position) > .006
-          || closest.orientation.angleTo(camera.quaternion) > .016;
-        if (now - closest.refreshed >= (moved ? 50 : 190)) {
-          closest.reflect(renderer, scene, camera);
-          closest.refreshed = now;
-          closest.cameraAt.copy(camera.position);
-          closest.orientation.copy(camera.quaternion);
+    const w = Math.max(1, Math.round(width * scale));
+    const h = Math.max(1, Math.round(height * scale));
+    const updateBed = w !== capture.width || h !== capture.height || !captureProjection.equals(camera.projectionMatrix)
+      || captureAt.distanceToSquared(camera.position) > .000016 || captureOrientation.angleTo(camera.quaternion) > .0015
+      || now - captured > 190;
+    const refresh = mirrors.filter(({ pond }) => {
+      const moved = pond.cameraAt.distanceToSquared(camera.position) > .006 || pond.orientation.angleTo(camera.quaternion) > .016;
+      return now - pond.refreshed >= (moved ? 65 : 210);
+    }).sort((a, b) => a.pond.refreshed - b.pond.refreshed)[0];
+    if (updateBed || refresh) {
+      const previous = renderer.getRenderTarget();
+      const xrEnabled = renderer.xr.enabled;
+      const autoClear = renderer.autoClear;
+      try {
+        renderer.xr.enabled = false;
+        renderer.autoClear = true;
+        for (const { reflector } of ponds) reflector.visible = false;
+        if (updateBed) {
+          capture.setSize(w, h);
+          renderer.setRenderTarget(capture);
+          renderer.render(scene, camera);
+          captured = now;
+          captureAt.copy(camera.position);
+          captureOrientation.copy(camera.quaternion);
+          captureProjection.copy(camera.projectionMatrix);
         }
-        material.uniforms.mirror.value = moved && now > closest.refreshed ? .60 : 1;
+
+        if (refresh) {
+          const { pond } = refresh;
+          pond.reflect(renderer, scene, camera);
+          pond.refreshed = now;
+          pond.cameraAt.copy(camera.position);
+          pond.orientation.copy(camera.quaternion);
+        }
+      } finally {
+        renderer.setRenderTarget(previous);
+        renderer.xr.enabled = xrEnabled;
+        renderer.autoClear = autoClear;
+        for (const { reflector } of ponds) reflector.visible = true;
       }
-    } finally {
-      renderer.setRenderTarget(previous);
-      renderer.xr.enabled = xrEnabled;
-      renderer.autoClear = autoClear;
-      for (const { reflector } of ponds) reflector.visible = true;
+    }
+    for (const { pond } of visible) pond.material.uniforms.hasCapture.value = 1;
+    for (const { pond } of mirrors) {
+      if (pond.refreshed === -Infinity) continue;
+      const drift = pond.cameraAt.distanceTo(camera.position) + pond.orientation.angleTo(camera.quaternion) * 3;
+      pond.material.uniforms.mirror.value = 1 - Math.min(.26, drift * .35);
     }
   };
 

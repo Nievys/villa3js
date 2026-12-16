@@ -22,9 +22,9 @@ Host folder `dist/` di server statis. Aset model, gambar fallback, dan font disa
 
 ## Menjelajahi vila
 
-- Tampilan pertama memakai kamera udara tilt-shift. Pilih hotspot atau buka **Lokasi** untuk terbang ke kolam, Vila 1, atau Vila 3. **Lewati** langsung menuju tujuan.
-- Tekan **Jelajahi** dari salah satu titik pandang. Posisi awal di tiap vila menghadap ke pintu masuk. Dari kolam, jalur taman dan tangga menghubungkan kedua vila. Gunakan WASD atau tombol panah untuk berjalan, Shift untuk langkah cepat, serta C untuk merunduk. Klik pemandangan untuk mengunci mouse atau seret untuk menoleh. Escape melepas mouse, lalu dapat ditekan lagi untuk keluar dari mode jalan. Di ponsel gunakan joystick dan seret pemandangan.
-- **Lihat tapak** kembali ke kamera udara. Preferensi sistem *reduced motion* menonaktifkan animasi kamera dan gerak lingkungan. Galeri render menyediakan alternatif ketika WebGL atau model gagal dimuat.
+- Tur dibuka dari gerbang kolam dengan kedua vila dalam satu bingkai. Klik pemandangan atau tekan **Jelajahi** untuk langsung mulai berjalan. Gunakan WASD atau tombol panah untuk bergerak, Shift untuk langkah cepat, serta C untuk merunduk. Esc menjeda input dan memunculkan kursor di posisi terakhir. Klik pemandangan lagi untuk lanjut. Di ponsel, ketuk pemandangan lalu gunakan joystick dan seret untuk menoleh.
+- **Lihat tapak** membuka kamera udara tilt-shift. Pilih hotspot atau buka **Lokasi** untuk terbang ke gerbang, kolam, Vila 1, atau Vila 3. **Lewati** langsung menuju tujuan.
+- Preferensi sistem *reduced motion* menonaktifkan animasi kamera dan gerak lingkungan. Galeri render menyediakan alternatif ketika WebGL atau model gagal dimuat.
 
 ## Model dan jalur
 
@@ -43,7 +43,7 @@ npm run prepare:draco -- "/path/ke/Untitled.glb" \
 
 Rumput instanced berasal dari Ophiopogon dan Setaria. Semak Cistus, kelompok kana, dan pohon Alnus mengisi lapisan tanaman di lereng. Pohon dengan geometri lebih ringan memperpanjang kanopi ke lanskap di luar tapak. Penempatan menyisakan ruang untuk kolam, tangga, jalur, dan garis pandang kamera. Geometri tanaman disederhanakan dengan mempertahankan batas bilah, daun, dan UV masing-masing.
 
-Aset sumber disimpan sebagai `rumput1.glb`, `rumput2.glb`, `bush1.glb`, dan `pohon1.glb` di `model-source/`. Untuk membangun ulang keempat GLB Draco versi web, jalankan perintah berikut.
+Aset sumber disimpan sebagai `rumput1.glb`, `rumput2.glb`, `bush1.glb`, dan `pohon1.glb` di `model-source/`. Untuk membangun ulang GLB Draco versi web, termasuk varian pohon jarak jauh, jalankan perintah berikut.
 
 ```sh
 npm run prepare:planting

@@ -13,6 +13,14 @@ export type Place = {
   walkArrival?: Coordinate;
 };
 
+const gateEye: Coordinate = [20.7, .92, -33.05];
+export const entrance: Place = {
+  id: 'gerbang', title: 'Gerbang Kolam',
+  description: 'Di tepi kolam, menghadap jalur taman menuju Vila 1.',
+  eye: [31, 5.8, -39.3], look: [8, 1.7, -34.1],
+  fov: 76, walk: gateEye, walkLook: [17.5, 1.2, -33.05],
+};
+
 export const places: Place[] = [
   {
     id: 'tapak', title: 'Tampilan udara',
@@ -40,6 +48,7 @@ export const places: Place[] = [
     marker: [8, 9, -47], arrival: [36, 14, -32],
     walk: [-.64, 9.42, -38.30], walkLook: [.21, 9.31, -42.34], walkArrival: [1.3, 11.8, -35.7],
   },
+  entrance,
 ];
 
 export const media = (name: string) => new URL(import.meta.env.BASE_URL + name, document.baseURI).href;

@@ -3,7 +3,7 @@ import '@fontsource-variable/fraunces';
 import '@fontsource-variable/fraunces/wght-italic.css';
 import './style.css';
 import { Vector3 } from 'three';
-import { media, places, type Place } from './locations';
+import { entrance, media, places, type Place } from './locations';
 import { Viewer } from './viewer';
 
 const icons = {
@@ -50,13 +50,15 @@ const coarse = window.matchMedia('(pointer: coarse)');
 const touchInput = () => coarse.matches || (compact.matches && navigator.maxTouchPoints > 0);
 const projected = new Vector3();
 const overview = places[0];
-let current = overview;
-let mode: 'overview' | 'view' | 'flight' | 'walk' | 'still' = 'overview';
+let current = entrance;
+let mode: 'overview' | 'view' | 'flight' | 'walk' | 'still' = 'view';
 let viewer: Viewer | undefined;
 let ready = false;
 let fallback = false;
 let request = 0;
 let walkingPending = false;
+let wantsLock = false;
+let dragLook = false;
 
 element('wordmark').innerHTML = icon('mark') + '<span>Vila 1 &amp; 3</span>';
 reset.innerHTML = icon('grid') + '<span>Lihat tapak</span>';
@@ -119,17 +121,24 @@ const updateMarkers = () => {
 
 function updateInterface() {
   root.dataset.mode = mode;
+  root.toggleAttribute('data-entrance', current === entrance);
+  root.toggleAttribute('data-captured', document.pointerLockElement === canvas);
+  root.toggleAttribute('data-drag-look', dragLook);
   for (let index = 0; index < places.length; index++) {
     locationButtons[index].setAttribute('aria-current', String(places[index] === current));
     locationButtons[index].disabled = !ready && !fallback;
   }
   reset.disabled = !ready && !fallback;
-  if (current === overview) title.innerHTML = 'Vila 1 <em>&amp;</em> 3';
+  if (current === overview || current === entrance) title.innerHTML = 'Vila 1 <em>&amp;</em> 3';
   else title.textContent = current.title;
   caption.textContent = current.description;
   touch.hidden = mode !== 'walk' || !touchInput();
   canvas.tabIndex = mode === 'walk' ? 0 : -1;
   action.disabled = walkingPending || (!ready && !fallback);
+  if (walkingPending) {
+    action.textContent = 'Menyiapkan jalur';
+    return;
+  }
 
   switch (mode) {
     case 'overview':
@@ -144,14 +153,17 @@ function updateInterface() {
       break;
     case 'view':
       modeLabel.textContent = current.title;
-      hint.textContent = current.walk ? 'Masuk ke mode jalan bebas' : 'Pilih lokasi lain untuk melanjutkan';
+      hint.textContent = current === entrance
+        ? (touchInput() ? 'Ketuk pemandangan untuk menjelajah' : 'Klik pemandangan untuk menjelajah')
+        : current.walk ? 'Masuk ke mode jalan bebas' : 'Pilih lokasi lain untuk melanjutkan';
       action.innerHTML = (current.walk ? 'Jelajahi' : 'Lihat lokasi') + icon(current.walk ? 'arrow' : 'list');
       break;
     case 'walk':
       modeLabel.textContent = 'Jalan bebas';
       hint.textContent = touchInput() ? 'Geser untuk melihat'
         : document.pointerLockElement === canvas ? 'WASD jalan · Shift lebih cepat · C merunduk · Esc lepas mouse'
-        : 'WASD jalan · Klik untuk mengunci mouse · Shift lebih cepat · C merunduk';
+        : dragLook ? 'WASD jalan · Seret pemandangan untuk melihat'
+        : 'Klik pemandangan untuk melanjutkan';
       action.textContent = 'Keluar jalan';
       break;
     case 'still':
@@ -189,30 +201,40 @@ function go(place: Place) {
 
 async function beginWalk() {
   const activeViewer = viewer;
-  if (!activeViewer || !current.walk || walkingPending) return;
+  if (!ready || !activeViewer || !current.walk || walkingPending) return;
+  const place = current;
+  const directly = place === entrance;
   const sequence = ++request;
   walkingPending = true;
-  action.disabled = true;
-  action.textContent = 'Menyiapkan jalur';
+  captureMouse();
+  updateInterface();
   try {
     const space = await activeViewer.prepareWalk();
     if (sequence !== request) return;
-    if (!space.canSpawn(current.walk)) throw new Error('Titik masuk berada di luar permukaan pijak.');
+    const spawn = place.walk;
+    if (!spawn || !space.canSpawn(spawn)) throw new Error('Titik masuk berada di luar permukaan pijak.');
     walkingPending = false;
-    const walkPlace = { ...current, eye: current.walk, look: current.walkLook ?? current.look };
-    mode = 'flight';
-    updateInterface();
-    activeViewer.travel(walkPlace, () => {
-      mode = activeViewer.startWalking() ? 'walk' : 'view';
-      updateInterface();
+    const enter = () => {
+      mode = activeViewer.startWalking(directly) ? 'walk' : 'view';
       if (mode === 'walk') {
         setList(false);
         canvas.focus({ preventScroll: true });
+      } else {
+        releaseMouse();
       }
-    }, true);
+      updateInterface();
+    };
+    if (directly) {
+      enter();
+    } else {
+      mode = 'flight';
+      updateInterface();
+      activeViewer.travel({ ...place, eye: spawn, look: place.walkLook ?? place.look }, enter, true);
+    }
   } catch (error) {
     if (sequence !== request) return;
     walkingPending = false;
+    releaseMouse();
     updateInterface();
     hint.textContent = 'Jalur belum siap. Coba lagi.';
     console.warn(error);
@@ -234,7 +256,7 @@ function exitWalk() {
 reset.addEventListener('click', () => go(overview));
 element('wordmark').addEventListener('click', (event) => { event.preventDefault(); go(overview); });
 action.addEventListener('click', () => {
-  if (mode === 'overview') go(places[1]);
+  if (mode === 'overview') go(entrance);
   else if (mode === 'flight') viewer?.skip();
   else if (mode === 'walk') exitWalk();
   else if (mode === 'view' && current.walk) void beginWalk();
@@ -255,14 +277,20 @@ document.addEventListener('fullscreenchange', () => {
 const movementKeys = new Set(['KeyW', 'KeyA', 'KeyS', 'KeyD', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'ShiftLeft', 'ShiftRight', 'KeyC']);
 window.addEventListener('keydown', (event) => {
   if (event.code === 'Escape') {
-    if (document.pointerLockElement === canvas) releaseMouse();
-    else if (mode === 'walk') exitWalk();
-    else if (mode === 'flight') viewer?.skip();
+    if (mode === 'walk' || walkingPending) {
+      releaseMouse();
+      if (!list.hidden) { setList(false); toggle.focus(); }
+    }
+    else if (mode === 'flight') {
+      releaseMouse();
+      viewer?.skip();
+    }
     else if (!list.hidden) { setList(false); toggle.focus(); }
     return;
   }
   if (event.altKey || event.ctrlKey || event.metaKey) return;
-  if (mode !== 'walk' || !movementKeys.has(event.code)) return;
+  if (mode !== 'walk' || !(document.pointerLockElement === canvas || dragLook || touchInput())
+    || !movementKeys.has(event.code)) return;
   event.preventDefault();
   viewer?.press(event.code, true);
 });
@@ -274,7 +302,25 @@ let lookPointer: { id: number; x: number; y: number } | undefined;
 let dragDistance = 0;
 
 function releaseMouse() {
+  wantsLock = false;
+  viewer?.clearInput();
   if (document.pointerLockElement === canvas) document.exitPointerLock();
+}
+
+function captureMouse() {
+  if (touchInput() || document.pointerLockElement === canvas || wantsLock) return;
+  wantsLock = true;
+  const fallbackLook = () => {
+    if (!wantsLock || document.pointerLockElement === canvas) return;
+    wantsLock = false;
+    dragLook = true;
+    updateInterface();
+  };
+  try {
+    void Promise.resolve(canvas.requestPointerLock()).catch(fallbackLook);
+  } catch {
+    fallbackLook();
+  }
 }
 
 canvas.addEventListener('pointerdown', (event) => {
@@ -293,18 +339,23 @@ canvas.addEventListener('pointermove', (event) => {
   lookPointer.y = event.clientY;
 });
 canvas.addEventListener('lostpointercapture', () => { lookPointer = undefined; });
-canvas.addEventListener('click', async (event) => {
-  if (mode !== 'walk' || document.pointerLockElement === canvas || touchInput() || dragDistance > 5) return;
-  if ('pointerType' in event && event.pointerType !== 'mouse') return;
-  try {
-    await canvas.requestPointerLock();
-  } catch {
-    hint.textContent = 'WASD jalan · Seret pemandangan untuk melihat · Shift lebih cepat · C merunduk';
+root.addEventListener('click', (event) => {
+  if (event.target instanceof Element && event.target.closest('button, a, #joystick')) return;
+  if (mode === 'view' && current === entrance) {
+    void beginWalk();
+  } else if (mode === 'walk' && dragDistance <= 5 && (!('pointerType' in event) || event.pointerType === 'mouse')) {
+    captureMouse();
   }
 });
 document.addEventListener('pointerlockchange', () => {
   viewer?.clearInput();
-  if (mode === 'walk') updateInterface();
+  if (document.pointerLockElement === canvas) {
+    if (!wantsLock) document.exitPointerLock();
+    else dragLook = false;
+  } else {
+    wantsLock = false;
+  }
+  updateInterface();
 });
 document.addEventListener('mousemove', (event) => {
   if (mode === 'walk' && document.pointerLockElement === canvas) viewer?.drag(event.movementX, event.movementY);
@@ -347,27 +398,31 @@ function useGallery(error: unknown) {
 }
 
 async function start() {
+  releaseMouse();
+  dragLook = false;
   viewer?.dispose();
-  current = overview;
+  current = entrance;
   fallback = false;
   ready = false;
-  mode = 'overview';
+  mode = 'view';
   load.hidden = false;
   load.classList.remove('load-compact');
   retry.hidden = true;
   progress.hidden = false;
   progress.removeAttribute('value');
   label.textContent = 'Menyiapkan model 3D';
-  showStill(overview);
+  showStill(entrance);
   updateInterface();
   try {
     viewer = new Viewer(canvas, updateMarkers, () => useGallery('WebGL context lost'));
     const active = viewer;
+    const collisionReady = active.prepareWalk().catch(() => undefined);
     await active.load((fraction) => {
       if (fraction === undefined) return;
       progress.value = fraction;
       label.textContent = fraction >= 1 ? 'Menata cahaya dan material' : 'Memuat model 3D · ' + Math.round(fraction * 100) + '%';
     });
+    await collisionReady;
     load.hidden = true;
     root.dataset.ready = 'true';
     ready = true;

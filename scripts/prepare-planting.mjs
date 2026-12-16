@@ -18,8 +18,8 @@ const inputs = [
   ['rumput2', 'Ophiopogon_bodinieri', [[540, 1550]]],
   ['rumput1', 'Setaria_viridis_beauv', [[275, 1050]]],
   ['bush1', 'Cistus_albidus', [[540, 2900], [300, 1800], [3600, 6800, 2.15]]],
-  ['pohon1', 'Alnus_cremastogyne', [[4500, 13500], [250, 650], [11000, 14200, 2.15]]],
-  ['pohon1', 'Alnus_cremastogyne', [[610, 3600], [0, 0], [2300, 3750, 4.7]], '-distance'],
+  ['pohon1', 'Alnus_cremastogyne', [[2650, 9600], [0, 0], [3000, 5300, 3.55]]],
+  ['pohon1', 'Alnus_cremastogyne', [[440, 3100], [0, 0], [600, 1120, 7.65]], '-distance'],
 ];
 
 // The sources contain thousands of separate leaves, blades, and branches.

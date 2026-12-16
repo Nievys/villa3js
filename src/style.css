@@ -42,6 +42,7 @@ button svg, a svg { width: 18px; height: 18px; display: block; flex: none; }
 }
 [data-mode="walk"] .shade::before { height: 100px; opacity: .33; }
 [data-mode="walk"] .shade::after { height: min(148px, 24vh); opacity: .70; }
+[data-mode="view"][data-entrance] .shade::after { opacity: .68; }
 .masthead { position: absolute; inset: max(20px, env(safe-area-inset-top)) var(--edge) auto; display: flex; justify-content: space-between; align-items: center; }
 .wordmark { display: inline-flex; align-items: center; gap: 11px; min-height: 44px; font-size: .83rem; font-weight: 650; letter-spacing: .135em; text-transform: uppercase; }
 .wordmark svg { color: var(--gold); width: 30px; height: 30px; }
@@ -106,11 +107,13 @@ h1 em { color: var(--gold); font-weight: 380; }
   border-radius: 5px; background: var(--surface); font-size: .88rem; }
 progress { width: 100%; height: 4px; accent-color: var(--gold); }
 .walk-reticle { display: none; position: absolute; inset: 50% auto auto 50%; translate: -50% -50%; width: 5px; height: 5px; border-radius: 50%; background: var(--ink); pointer-events: none; }
-[data-mode="walk"] .walk-reticle { display: block; }
+[data-mode="walk"][data-captured] .walk-reticle,
+[data-mode="walk"][data-drag-look] .walk-reticle { display: block; }
 [data-mode="walk"] #scene:focus-visible { outline: none; }
 [data-mode="walk"]:has(#scene:focus-visible) .walk-reticle { outline: 1px solid var(--gold); outline-offset: 4px; }
-[data-mode="walk"] #scene { cursor: grab; }
-[data-mode="walk"] #scene:active { cursor: grabbing; }
+[data-mode="view"][data-entrance][data-ready] #scene { cursor: pointer; }
+[data-mode="walk"][data-drag-look] #scene { cursor: grab; }
+[data-mode="walk"][data-drag-look] #scene:active { cursor: grabbing; }
 .touch { position: absolute; inset: auto auto 102px var(--edge); }
 .joystick { height: 96px; width: 96px; touch-action: none; display: grid; place-items: center; border-radius: 50%; border: 1px solid #e8dcbc72; background: #20271976; }
 .joystick span { width: 41px; height: 41px; border-radius: 50%; background: #f7e5bada; pointer-events: none; }

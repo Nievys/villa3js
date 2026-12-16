@@ -53,20 +53,20 @@ export function lightTheSite(scene: Scene, compact: boolean) {
     console.warn('Sunset panorama unavailable:', error);
   });
 
-  scene.add(new HemisphereLight(0xbdc9dc, 0x858072, .84));
-  const fill = new DirectionalLight('#dedfe1', .25);
+  scene.add(new HemisphereLight(0xbdc9dc, 0x858072, .73));
+  const fill = new DirectionalLight('#dedfe1', .18);
   fill.position.set(-32, 49, 36);
   scene.add(fill);
 
-  const sun = new DirectionalLight(0xffae69, 3.65);
+  const sun = new DirectionalLight(0xffae69, 3.88);
   sun.target.position.set(14, -1, -29);
   sun.position.copy(sun.target.position).addScaledVector(sunDirection, 103);
   sun.castShadow = true;
   sun.shadow.mapSize.setScalar(compact ? 2048 : 4096);
   Object.assign(sun.shadow.camera, { left: -55, right: 55, top: 53, bottom: -53, near: 26, far: 180 });
-  sun.shadow.normalBias = .025;
+  sun.shadow.normalBias = .023;
   sun.shadow.bias = -.00008;
-  sun.shadow.radius = 2.15;
+  sun.shadow.radius = 1.35;
   scene.add(sun, sun.target);
 
   const vilaOneBounce = new PointLight('#ffdab4', 13, 5.7);

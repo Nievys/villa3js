@@ -17,9 +17,9 @@ import type { plantTheSite } from './planting';
 import { ContactShadows } from './contact-shadows';
 import { lightTheSite, makeSurroundings, sunDirection } from './lighting';
 import { makeTerrainBlend } from './terrain';
-import { createPonds } from './water';
+import type { createPonds } from './water';
 import { WalkSpace, crouchEyeHeight, eyeHeight } from './walk';
-import { media, places, type Coordinate, type Place } from './locations';
+import { entrance, media, places, type Coordinate, type Place } from './locations';
 
 const tiltShader = {
   uniforms: {
@@ -61,6 +61,7 @@ const responsive = window.matchMedia('(max-width: 720px), (pointer: coarse)');
 const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
 const easing = (x: number) => x * x * x * (x * (x * 6 - 15) + 10);
 const physicsStep = 1 / 120;
+const noTurn = new Quaternion();
 
 export class Viewer {
   readonly camera = new PerspectiveCamera(38, 1, .12, 370);
@@ -87,6 +88,8 @@ export class Viewer {
   private readonly reflectiveMaterials = new Set<MeshStandardMaterial>();
   private readonly aim = new Euler(0, 0, 0, 'YXZ');
   private readonly activity = new Vector3();
+  private readonly walkOffset = new Vector3();
+  private readonly walkTurn = new Quaternion();
   private readonly poseCamera = new PerspectiveCamera();
   private readonly bounds = new Box3();
   private readonly touchCoarse = responsive.matches;
@@ -103,7 +106,7 @@ export class Viewer {
   private motion = 0;
   private probePending = false;
   private localProbe?: WebGLCubeRenderTarget;
-  private current = places[0];
+  private current = entrance;
   private flight?: {
     curve: CatmullRomCurve3; start: number; duration: number; from: Quaternion; to: Quaternion;
     tilt: number; place: Place; done: () => void;
@@ -144,7 +147,7 @@ export class Viewer {
     this.composer.addPass(this.antialias);
     this.composer.addPass(new PresentFrame());
     this.resize();
-    this.setPose(places[0]);
+    this.setPose(entrance);
     window.addEventListener('resize', this.handleResize);
     canvas.addEventListener('webglcontextlost', this.contextLost);
     document.addEventListener('visibilitychange', this.visibility);
@@ -152,7 +155,7 @@ export class Viewer {
 
   async load(progress: (fraction?: number) => void) {
     const planting = import('./planting');
-    const [{ scene }, { scene: repairs }, { scene: vegetation }, plants, surfaces, landscape, plantingTools] = await Promise.all([
+    const [{ scene }, { scene: repairs }, { scene: vegetation }, plants, surfaces, landscape, plantingTools, water] = await Promise.all([
       this.loader.loadAsync(media('models/villa.glb'), (event) => {
         progress(event.lengthComputable ? event.loaded / event.total : undefined);
       }),
@@ -162,6 +165,7 @@ export class Viewer {
       loadSurfaces(this.compact ? 3 : 8),
       makeSurroundings(this.compact),
       planting,
+      import('./water'),
       this.lighting.ready,
       this.compact ? undefined : import('three/addons/postprocessing/SMAAPass.js').then(({ SMAAPass }) => {
         this.smaa = new SMAAPass();
@@ -174,7 +178,7 @@ export class Viewer {
     scene.updateMatrixWorld(true);
     plantingTools.hideLegacyPlanting(scene);
     this.bounds.setFromObject(scene);
-    this.ponds = createPonds(scene, this.scene, this.renderer, this.compact);
+    this.ponds = water.createPonds(scene, this.scene, this.renderer, this.compact);
     this.drawMaterials(scene);
     this.scene.add(scene);
     const cliff = makeTerrainBlend(scene, surfaces.get('grass')?.color, surfaces.get('masonry')?.color);
@@ -298,13 +302,30 @@ export class Viewer {
     if (this.flight) this.completeFlight();
   }
 
-  startWalking(): boolean {
+  startWalking(settleFromView = false): boolean {
     const spawn = this.current.walk;
     if (!spawn || !this.collision?.enter(spawn)) return false;
-    this.camera.position.copy(this.collision.feet).y += eyeHeight;
-    this.aim.setFromQuaternion(this.camera.quaternion, 'YXZ');
-    this.camera.fov = this.touchCoarse ? 72 : 70;
-    this.camera.updateProjectionMatrix();
+    const feet = this.collision.feet;
+    const walkLook = settleFromView && this.current.walkLook;
+    if (walkLook) {
+      this.poseCamera.position.copy(feet).y += eyeHeight;
+      this.poseCamera.lookAt(asVector(walkLook));
+      this.aim.setFromQuaternion(this.poseCamera.quaternion, 'YXZ');
+    } else {
+      this.aim.setFromQuaternion(this.camera.quaternion, 'YXZ');
+    }
+    if (settleFromView && !reducedMotion.matches) {
+      this.walkOffset.copy(this.camera.position).sub(feet);
+      this.walkOffset.y -= eyeHeight;
+      this.walkTurn.setFromEuler(this.aim).invert().multiply(this.camera.quaternion);
+    } else {
+      this.walkOffset.set(0, 0, 0);
+      this.walkTurn.identity();
+      this.camera.position.copy(feet).y += eyeHeight;
+      this.camera.quaternion.setFromEuler(this.aim);
+      this.camera.fov = this.touchCoarse ? 72 : 70;
+      this.camera.updateProjectionMatrix();
+    }
     this.crouched = false;
     this.stride = 0;
     this.motion = 0;
@@ -321,7 +342,6 @@ export class Viewer {
     if (!this.walking) return;
     this.aim.y -= dx * .0032;
     this.aim.x = MathUtils.clamp(this.aim.x - dy * .003, -1.36, 1.36);
-    this.camera.quaternion.setFromEuler(this.aim);
   }
 
   joystick(x: number, z: number) { this.movement.set(x, z); }
@@ -369,7 +389,7 @@ export class Viewer {
         if (/^(translucentglass|glassbasic01)/.test(name)) {
           material.roughness = .12;
           material.metalness = .05;
-          material.envMapIntensity = 1.30;
+          material.envMapIntensity = 1.48;
           material.color.set(name.includes('blue') ? '#92bfd7' : '#d1dce1');
           material.transparent = true;
           material.depthWrite = false;
@@ -510,6 +530,9 @@ export class Viewer {
 
   private targetFov(place: Place) {
     if (this.camera.aspect >= 1) return place.id === 'tapak' ? 40 : place.fov ?? 47;
+    if (place === entrance) {
+      return Math.min(113, MathUtils.radToDeg(2 * Math.atan(Math.tan(MathUtils.degToRad((place.fov ?? 70) / 2)) / this.camera.aspect)));
+    }
     return place.id === 'tapak' ? 65 : 61;
   }
 
@@ -585,9 +608,20 @@ export class Viewer {
     this.stride = (this.stride + moved * (this.crouched ? 10.2 : 8.5)) % (2 * Math.PI);
     this.motion = MathUtils.damp(this.motion, Math.min(1, moved / (delta * 1.8)), 12, delta);
     const bob = reducedMotion.matches ? 0 : Math.sin(this.stride) * (this.crouched ? .012 : .022) * this.motion;
-    this.camera.position.x = space.feet.x;
-    this.camera.position.z = space.feet.z;
-    this.camera.position.y = MathUtils.damp(this.camera.position.y, space.feet.y + height + bob, 16, delta);
+    const eyeY = this.camera.position.y - this.walkOffset.y;
+    const remaining = Math.exp(-13 * delta);
+    this.walkOffset.multiplyScalar(remaining);
+    this.walkTurn.slerp(noTurn, 1 - remaining);
+    this.camera.quaternion.setFromEuler(this.aim).multiply(this.walkTurn);
+    this.camera.position.x = space.feet.x + this.walkOffset.x;
+    this.camera.position.z = space.feet.z + this.walkOffset.z;
+    this.camera.position.y = MathUtils.damp(eyeY, space.feet.y + height + bob, 16, delta) + this.walkOffset.y;
+    const walkingFov = this.touchCoarse ? 72 : 70;
+    if (this.camera.fov !== walkingFov) {
+      this.camera.fov = Math.abs(this.camera.fov - walkingFov) < .05
+        ? walkingFov : MathUtils.damp(this.camera.fov, walkingFov, 13, delta);
+      this.camera.updateProjectionMatrix();
+    }
   }
 
   private captureReflections() {
@@ -647,7 +681,7 @@ export class Viewer {
     }
     this.renderer.info.reset();
     this.renderer.getDrawingBufferSize(this.bufferSize);
-    if (this.probePending && !this.compact && !this.flight && this.current === places[0]) this.captureReflections();
+    if (this.probePending && !this.compact && !this.flight) this.captureReflections();
     this.ponds?.update(this.windTime.value, this.camera, this.bufferSize.x, this.bufferSize.y, !this.compact, now);
     this.composer.render(delta);
     this.onFrame();

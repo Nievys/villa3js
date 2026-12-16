@@ -37,7 +37,7 @@ const safeColorGlsl = /* glsl */`
 
 export class SiteBloom extends Pass {
   private readonly layer = new WebGLRenderTarget(1, 1, { type: HalfFloatType, depthBuffer: false });
-  private readonly bloom = new UnrealBloomPass(new Vector2(512, 512), .095, .37, 1.28);
+  private readonly bloom = new UnrealBloomPass(new Vector2(512, 512), .23, .36, 1.08);
   private readonly copy = new ShaderMaterial({
     uniforms: { source: { value: null } },
     vertexShader: screenVertex,
@@ -82,7 +82,7 @@ export class SiteBloom extends Pass {
 export class SiteOcclusion extends GTAOPass {
   constructor(scene: Scene, camera: PerspectiveCamera, depth: DepthTexture) {
     super(scene, camera, 512, 512, { depthTexture: depth });
-    this.blendIntensity = .77;
+    this.blendIntensity = .90;
     this.setSceneClipBox(new Box3(new Vector3(-12, -9.5, -63), new Vector3(42, 17, 12)));
     this.updateGtaoMaterial({ radius: .96, distanceExponent: 1.44, thickness: .235, distanceFallOff: .74, samples: 24 });
     this.updatePdMaterial({ radius: 4, rings: 2, samples: 12, depthPhi: 2.8, normalPhi: 3.5 });
